@@ -35,6 +35,11 @@ public final class MainActivity extends Activity {
     private static final int PICK_DRIVER_PACKAGE = 11;
     private static final int SAVE_LOGS = 12;
     private static final int PICK_GAME_ZIP = 13;
+    private static final int PICK_SAVE_FILE = 14;
+    private static final int EXPORT_SAVE_FILE = 15;
+    private static final int EXPORT_SAVE_ZIP = 16;
+    private int pendingSaveSlot = 1;
+    private String pendingExportFileName;
     private Button driverButton, gameLanguageButton, uiLanguageButton;
     private TextView status, title, subtitle;
     private Button start;
@@ -53,6 +58,13 @@ public final class MainActivity extends Activity {
             android.view.WindowManager.LayoutParams attributes = getWindow().getAttributes();
             attributes.layoutInDisplayCutoutMode = android.os.Build.VERSION.SDK_INT >= 30 ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(attributes);
+        }
+        if (state != null) {
+            pendingSaveSlot = state.getInt("pending_save_slot", 1);
+            pendingExportFileName = state.getString("pending_export_file");
+        } else {
+            pendingSaveSlot = getPreferences(MODE_PRIVATE).getInt("pending_save_slot", 1);
+            pendingExportFileName = getPreferences(MODE_PRIVATE).getString("pending_export_file", null);
         }
         hideSystemBars();
         migrateLibrary();
@@ -222,6 +234,8 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
         out.putBoolean("settings", settingsShown);
+        out.putInt("pending_save_slot", pendingSaveSlot);
+        if (pendingExportFileName != null) out.putString("pending_export_file", pendingExportFileName);
     }
 
     // Сообщение и на главном экране, и всплывающее (во вкладке настроек строки статуса нет).
@@ -308,6 +322,14 @@ public final class MainActivity extends Activity {
         uiLanguageButton = new Button(this);
         uiLanguageButton.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseUiLanguage(); } });
         row(list, t("Язык лаунчера", "Launcher language"), uiLanguageButton);
+
+        section(list, t("Сохранения", "Save Data"));
+        Button importSave = new Button(this); importSave.setText(t("Импорт (.sav)…", "Import (.sav)…"));
+        importSave.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseImportSaveSlot(); } });
+        row(list, t("Импорт сохранения ПК/PS5 (campaign01–03.sav)", "Import PC/PS5 save (campaign01–03.sav)"), importSave);
+        Button exportSave = new Button(this); exportSave.setText(t("Экспорт…", "Export…"));
+        exportSave.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseExportSave(); } });
+        row(list, t("Экспорт сохранений (.sav / .zip)", "Export saves (.sav / .zip)"), exportSave);
 
         section(list, t("Система", "System"));
         // Игра занимает много памяти, и система выгружает фоновые приложения; Dolby Atmos при этом
@@ -983,6 +1005,18 @@ public final class MainActivity extends Activity {
             importZipArchive(uri);
             return;
         }
+        if (request == PICK_SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null) {
+            importSaveFile(data.getData(), pendingSaveSlot);
+            return;
+        }
+        if (request == EXPORT_SAVE_FILE && result == RESULT_OK && data != null && data.getData() != null) {
+            exportSingleSaveFile(data.getData(), pendingExportFileName);
+            return;
+        }
+        if (request == EXPORT_SAVE_ZIP && result == RESULT_OK && data != null && data.getData() != null) {
+            exportSaveStorageZip(data.getData());
+            return;
+        }
     }
 
     private String resolutionLabel(String value) {
@@ -1029,7 +1063,7 @@ public final class MainActivity extends Activity {
             String message;
             try (OutputStream raw = getContentResolver().openOutputStream(target); java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(raw)) {
                 File game = new File(getFilesDir(), "game");
-                for (String name : new String[] {"box64.log", "relinker.log", "relinker-modules.log", "relinker.log.to-intel", "launcher.env", "env.txt"}) {
+                for (String name : new String[] {"box64.log", "sample.log", "sample-total.txt", "watch.log", "relinker.log", "relinker-modules.log", "relinker.log.to-intel", "launcher.env", "env.txt"}) {
                     File file = new File(game, name);
                     if (file.isFile()) { zip.putNextEntry(new ZipEntry(name)); Files.copy(file.toPath(), zip); zip.closeEntry(); }
                 }
@@ -1058,6 +1092,320 @@ public final class MainActivity extends Activity {
             final String text = message;
             runOnUiThread(new Runnable() { @Override public void run() { notice(text); } });
         } }).start();
+    }
+
+    private File resolveSaveGameDir() {
+        File game = activeGame();
+        if (game.isDirectory() && (new File(game, "app.elf").isFile() || new File(game, "eboot.bin").isFile() || new File(game, "_sd").isDirectory())) {
+            return game;
+        }
+        File defaultGame = new File(gamesDir(), "PPSA37318");
+        if (defaultGame.isDirectory()) return defaultGame;
+        java.util.List<File> all = games();
+        return all.isEmpty() ? null : all.get(0);
+    }
+
+    private static File saveStorageDir(File gameDir) {
+        return new File(new File(gameDir, "_sd"), "SDLStorage");
+    }
+
+    private static File savesDir(File gameDir) {
+        return new File(saveStorageDir(gameDir), "saves");
+    }
+
+    private static String saveSlotFileName(int slot) {
+        return String.format(Locale.US, "campaign%02d.sav", slot);
+    }
+
+    private void showSaveResultDialog(final String heading, final String message) {
+        notice(message);
+        if (isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this)
+            .setTitle(heading)
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show();
+    }
+
+    private void chooseImportSaveSlot() {
+        final File game = resolveSaveGameDir();
+        if (game == null) {
+            showSaveResultDialog(
+                t("Импорт сохранения", "Import Save"),
+                t("Игра ещё не добавлена. Сначала добавьте дамп игры.", "No game installed yet. Add the game dump first."));
+            return;
+        }
+        final File saves = savesDir(game);
+        final String[] labels = new String[3];
+        for (int i = 0; i < 3; i++) {
+            final String fileName = saveSlotFileName(i + 1);
+            final File existing = new File(saves, fileName);
+            final String detail = existing.isFile()
+                ? formatBytes(existing.length())
+                : t("пусто", "empty");
+            labels[i] = t("Слот ", "Slot ") + (i + 1) + " (" + fileName + " — " + detail + ")";
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(t("Выберите слот для импорта (.sav)", "Choose target slot for import (.sav)"))
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    pendingSaveSlot = which + 1;
+                    getPreferences(MODE_PRIVATE).edit().putInt("pending_save_slot", pendingSaveSlot).apply();
+                    Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setType("*/*");
+                    startActivityForResult(pick, PICK_SAVE_FILE);
+                }
+            })
+            .setNegativeButton(t("Отмена", "Cancel"), null)
+            .show();
+    }
+
+    private void importSaveFile(final Uri sourceUri, final int slot) {
+        final File game = resolveSaveGameDir();
+        if (game == null) {
+            showSaveResultDialog(
+                t("Импорт сохранения", "Import Save"),
+                t("Папка игры не найдена.", "Game directory not found."));
+            return;
+        }
+        final int targetSlot = (slot >= 1 && slot <= 3) ? slot : 1;
+        final String fileName = saveSlotFileName(targetSlot);
+        status.setText(t("Импортирую сохранение…", "Importing save file…"));
+        new Thread(new Runnable() { @Override public void run() {
+            File tmp = null;
+            boolean backedUp = false;
+            String error = null;
+            long writtenBytes = 0;
+            try {
+                final byte[] expectedHeader = "SQLite format 3\0".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+                final File saves = savesDir(game);
+                if (!saves.isDirectory() && !saves.mkdirs()) {
+                    throw new Exception(t("Не удалось создать папку saves", "Could not create saves directory"));
+                }
+                final File target = new File(saves, fileName);
+                tmp = new File(saves, fileName + ".tmp");
+                try (InputStream raw = getContentResolver().openInputStream(sourceUri)) {
+                    if (raw == null) throw new Exception(t("Не удалось открыть выбранный файл", "Could not open selected file"));
+                    final byte[] header = new byte[expectedHeader.length];
+                    int headerRead = 0;
+                    while (headerRead < header.length) {
+                        int n = raw.read(header, headerRead, header.length - headerRead);
+                        if (n < 0) break;
+                        headerRead += n;
+                    }
+                    if (headerRead != header.length || !java.util.Arrays.equals(header, expectedHeader)) {
+                        throw new Exception(t(
+                            "Файл не является корректной базой SQLite 3 (ожидается .sav с заголовком SQLite format 3).",
+                            "Selected file is not a valid SQLite 3 save (expected SQLite format 3 header)."));
+                    }
+                    try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                        fos.write(header, 0, headerRead);
+                        writtenBytes += headerRead;
+                        final byte[] buffer = new byte[65536];
+                        int n;
+                        while ((n = raw.read(buffer)) > 0) {
+                            fos.write(buffer, 0, n);
+                            writtenBytes += n;
+                        }
+                        fos.getFD().sync();
+                    }
+                }
+                if (writtenBytes < 100) {
+                    throw new Exception(t("Файл сохранения слишком мал или повреждён", "Save file is too small or truncated"));
+                }
+                if (target.isFile()) {
+                    final File backup = new File(saves, fileName + ".bak");
+                    Files.copy(target.toPath(), backup.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    backedUp = true;
+                }
+                // Clear stale SQLite journal/WAL files so the imported database is never paired with prior slot state.
+                for (String suffix : new String[] {"-wal", "-shm", "-journal"}) {
+                    Files.deleteIfExists(new File(saves, fileName + suffix).toPath());
+                }
+                Files.move(tmp.toPath(), target.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                tmp = null;
+            } catch (Exception e) {
+                error = e.getMessage() != null ? e.getMessage() : e.toString();
+            } finally {
+                if (tmp != null && tmp.exists()) tmp.delete();
+            }
+            final String failure = error;
+            final long bytes = writtenBytes;
+            final boolean hadBackup = backedUp;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (failure != null) {
+                    showSaveResultDialog(t("Ошибка импорта сохранения", "Save Import Failed"), failure);
+                } else {
+                    String ok = t("Импортировано ", "Imported ") + formatBytes(bytes) + " -> " + fileName + " (" + t("Слот ", "Slot ") + targetSlot + ")";
+                    if (hadBackup) ok += "\n" + t("Предыдущее сохранение скопировано в ", "Previous save backed up as ") + fileName + ".bak";
+                    showSaveResultDialog(t("Сохранение импортировано", "Save Imported"), ok);
+                }
+            }});
+        }}).start();
+    }
+
+    private void chooseExportSave() {
+        final File game = resolveSaveGameDir();
+        if (game == null) {
+            showSaveResultDialog(
+                t("Экспорт сохранений", "Export Saves"),
+                t("Папка игры не найдена.", "Game directory not found."));
+            return;
+        }
+        final File storage = saveStorageDir(game);
+        final File saves = savesDir(game);
+        final File param = new File(new File(game, "_sd"), "SDLStorage.param");
+        final java.util.List<String> fileNames = new java.util.ArrayList<>();
+        final java.util.List<String> labels = new java.util.ArrayList<>();
+        final File[] entries = saves.listFiles();
+        if (entries != null) {
+            java.util.Arrays.sort(entries, new java.util.Comparator<File>() {
+                @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); }
+            });
+            for (File f : entries) {
+                if (!f.isFile()) continue;
+                final String name = f.getName();
+                final boolean hasWal = new File(saves, name + "-wal").length() > 0;
+                fileNames.add(name);
+                labels.add(name + " (" + formatBytes(f.length()) + (hasWal ? ", +WAL" : "") + ")");
+            }
+        }
+        final boolean hasStorage = storage.isDirectory() || param.isFile();
+        if (hasStorage) {
+            fileNames.add(null);
+            labels.add(t("Весь каталог SDLStorage (.zip)", "Entire SDLStorage folder (.zip)"));
+        }
+        if (labels.isEmpty()) {
+            showSaveResultDialog(
+                t("Экспорт сохранений", "Export Saves"),
+                t("Сохранения ещё не найдены. Запустите игру или импортируйте .sav.", "No save files found yet. Launch the game once or import a .sav."));
+            return;
+        }
+        new AlertDialog.Builder(this)
+            .setTitle(t("Экспорт сохранений", "Export Saves"))
+            .setItems(labels.toArray(new String[0]), new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    final String chosen = fileNames.get(which);
+                    if (chosen == null) {
+                        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("application/zip");
+                        i.putExtra(Intent.EXTRA_TITLE, "mewgenics-savedata-" + new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(new java.util.Date()) + ".zip");
+                        startActivityForResult(i, EXPORT_SAVE_ZIP);
+                    } else {
+                        pendingExportFileName = chosen;
+                        getPreferences(MODE_PRIVATE).edit().putString("pending_export_file", chosen).apply();
+                        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                        i.addCategory(Intent.CATEGORY_OPENABLE);
+                        i.setType("application/octet-stream");
+                        i.putExtra(Intent.EXTRA_TITLE, chosen);
+                        startActivityForResult(i, EXPORT_SAVE_FILE);
+                    }
+                }
+            })
+            .setNegativeButton(t("Отмена", "Cancel"), null)
+            .show();
+    }
+
+    private void exportSingleSaveFile(final Uri targetUri, final String fileName) {
+        final File game = resolveSaveGameDir();
+        if (game == null || fileName == null) {
+            showSaveResultDialog(
+                t("Экспорт сохранения", "Export Save"),
+                t("Не удалось определить файл сохранения.", "Could not resolve save file."));
+            return;
+        }
+        final File source = new File(savesDir(game), fileName);
+        status.setText(t("Экспортирую сохранение…", "Exporting save file…"));
+        new Thread(new Runnable() { @Override public void run() {
+            String error = null;
+            long bytes = 0;
+            try {
+                if (!source.isFile()) throw new Exception(t("Файл не найден: ", "File not found: ") + fileName);
+                try (InputStream in = new java.io.FileInputStream(source); OutputStream out = getContentResolver().openOutputStream(targetUri)) {
+                    if (out == null) throw new Exception(t("Не удалось открыть файл назначения", "Could not open target document"));
+                    copyStream(in, out);
+                    out.flush();
+                }
+                bytes = source.length();
+            } catch (Exception e) {
+                error = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            final String failure = error;
+            final long exportedBytes = bytes;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (failure != null) {
+                    showSaveResultDialog(t("Ошибка экспорта сохранения", "Save Export Failed"), failure);
+                } else {
+                    showSaveResultDialog(t("Сохранение экспортировано", "Save Exported"),
+                        t("Экспортировано ", "Exported ") + fileName + " (" + formatBytes(exportedBytes) + ")");
+                }
+            }});
+        }}).start();
+    }
+
+    private void exportSaveStorageZip(final Uri targetUri) {
+        final File game = resolveSaveGameDir();
+        if (game == null) {
+            showSaveResultDialog(
+                t("Экспорт сохранений", "Export Saves"),
+                t("Папка игры не найдена.", "Game directory not found."));
+            return;
+        }
+        final File sdDir = new File(game, "_sd");
+        final File storage = saveStorageDir(game);
+        final File param = new File(sdDir, "SDLStorage.param");
+        status.setText(t("Архивирую сохранения…", "Archiving save data…"));
+        new Thread(new Runnable() { @Override public void run() {
+            String error = null;
+            final long[] stats = {0, 0};
+            try (OutputStream raw = getContentResolver().openOutputStream(targetUri)) {
+                if (raw == null) throw new Exception(t("Не удалось открыть файл назначения", "Could not open target document"));
+                try (java.util.zip.ZipOutputStream zip = new java.util.zip.ZipOutputStream(raw)) {
+                    if (storage.isDirectory()) zipSaveDirectory(zip, storage, "SDLStorage/", stats);
+                    if (param.isFile()) {
+                        zip.putNextEntry(new ZipEntry("SDLStorage.param"));
+                        Files.copy(param.toPath(), zip);
+                        zip.closeEntry();
+                        stats[0]++;
+                        stats[1] += param.length();
+                    }
+                }
+            } catch (Exception e) {
+                error = e.getMessage() != null ? e.getMessage() : e.toString();
+            }
+            final String failure = error;
+            runOnUiThread(new Runnable() { @Override public void run() {
+                if (failure != null) {
+                    showSaveResultDialog(t("Ошибка экспорта сохранений", "Save Export Failed"), failure);
+                } else {
+                    showSaveResultDialog(t("Сохранения экспортированы", "Saves Exported"),
+                        t("Экспортировано файлов: ", "Exported files: ") + stats[0] + " (" + formatBytes(stats[1]) + ")");
+                }
+            }});
+        }}).start();
+    }
+
+    private static void zipSaveDirectory(java.util.zip.ZipOutputStream zip, File dir, String prefix, long[] stats) throws Exception {
+        final File[] children = dir.listFiles();
+        if (children == null) return;
+        java.util.Arrays.sort(children, new java.util.Comparator<File>() {
+            @Override public int compare(File a, File b) { return a.getName().compareTo(b.getName()); }
+        });
+        for (File child : children) {
+            if (Files.isSymbolicLink(child.toPath())) continue;
+            final String entryName = prefix + child.getName();
+            if (child.isDirectory()) {
+                zipSaveDirectory(zip, child, entryName + "/", stats);
+            } else if (child.isFile()) {
+                zip.putNextEntry(new ZipEntry(entryName));
+                Files.copy(child.toPath(), zip);
+                zip.closeEntry();
+                stats[0]++;
+                stats[1] += child.length();
+            }
+        }
     }
 
     private static void copyStream(InputStream in, OutputStream out) throws java.io.IOException {
