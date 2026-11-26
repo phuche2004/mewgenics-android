@@ -1052,11 +1052,11 @@ public final class MainActivity extends Activity {
 
     private void initDefaultDiagnostics() {
         final android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
-        if (!prefs.getBoolean("k50_diag_init_v1", false)) {
+        if (!prefs.getBoolean("k50_diag_init_v2", false)) {
             if (launcherValue("APS5_CPU_AFFINITY") == null) setLauncherValue("APS5_CPU_AFFINITY", "1");
             if (launcherValue("APS5_SAMPLE") == null) setLauncherValue("APS5_SAMPLE", "all");
             if (launcherValue("APS5_SDLGPU_COUNTS") == null) setLauncherValue("APS5_SDLGPU_COUNTS", "1");
-            prefs.edit().putBoolean("k50_diag_init_v1", true).apply();
+            prefs.edit().putBoolean("k50_diag_init_v2", true).apply();
         }
     }
 
@@ -2235,11 +2235,19 @@ public final class MainActivity extends Activity {
             this(offset, origHex, patchHex, null, null, nopPad);
         }
         ElfPatch(long offset, String origHex, String patchHex, String hex720, String hex540, int nopPad) {
+            this(offset, hexToBytes(origHex), padPatch(hexToBytes(patchHex), nopPad),
+                 hex720 != null ? padPatch(hexToBytes(hex720), nopPad) : null,
+                 hex540 != null ? padPatch(hexToBytes(hex540), nopPad) : null);
+        }
+        private ElfPatch(long offset, byte[] orig, byte[] patch, byte[] alt720, byte[] alt540) {
             this.offset = offset;
-            this.orig = hexToBytes(origHex);
-            this.patch = padPatch(hexToBytes(patchHex), nopPad);
-            this.alt720 = hex720 != null ? padPatch(hexToBytes(hex720), nopPad) : null;
-            this.alt540 = hex540 != null ? padPatch(hexToBytes(hex540), nopPad) : null;
+            this.orig = orig;
+            this.patch = patch;
+            this.alt720 = alt720;
+            this.alt540 = alt540;
+        }
+        static ElfPatch revert(long offset, String brokenHex, int brokenNopPad, String cleanOrigHex) {
+            return new ElfPatch(offset, padPatch(hexToBytes(brokenHex), brokenNopPad), hexToBytes(cleanOrigHex), null, null);
         }
         private static byte[] padPatch(byte[] p, int nopPad) {
             if (nopPad <= 0) return p;
@@ -2302,13 +2310,13 @@ public final class MainActivity extends Activity {
         new ElfPatch(14837120L, "03", "01"),
         // SWF BitmapFillAtlas 4096 (против вылетов на заставках)
         new ElfPatch(15671154L, "e8b91dfaff", "b800100000"),
-        // LinearAllocator fast paths (bypass assertion formatting + heap allocs on every alloc/realloc)
-        new ElfPatch(17791361L,
-            "4189d6488b00488945d085d27404448b7344458d24364531ed443b6338bf200000004889b570ffffff48c745b800000000410f96c5e8456e2c00c5f81005e7b7620048b96c6f636b73697a65488945b049b9200000002d0000004c8d05dd70610048c745c01700000048c745c81f0000004c898d78ffffff4c894580c5f811004889480fc6401700488d05e58a6300c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d1b289c00488d55b0488d4d904489ee4889442410c5f8108578ffffffc5f8110424e84995e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e87e6d2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e83f6d2c00",
-            "4889b570ffffff4189d685d27404448b7344458d2436e935010000", 309),
-        new ElfPatch(17792127L,
-            "418b47444531e4bf300000004889f34401f0413b473848c745b800000000410f96c4e85a6b2c00c5fc10055a6e6100488945b049b939000000360000004c8d05fc6d610048c745c02000000048c745c82f0000004c898d78ffffff4c894580c5fc1100c6402000488d056c806400c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d3e259c00488d55b0488d4d904489e64889442410c5f8108578ffffffc5f8110424e86c92e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e8a16a2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e8626a2c00",
-            "4889f3e927010000", 295),
+        // Revert buggy LinearAllocator fast paths from k50.1 (missing stack canary/bounds check) back to clean PS5 bytes
+        ElfPatch.revert(17791361L,
+            "4889b570ffffff4189d685d27404448b7344458d2436e935010000", 309,
+            "4189d6488b00488945d085d27404448b7344458d24364531ed443b6338bf200000004889b570ffffff48c745b800000000410f96c5e8456e2c00c5f81005e7b7620048b96c6f636b73697a65488945b049b9200000002d0000004c8d05dd70610048c745c01700000048c745c81f0000004c898d78ffffff4c894580c5f811004889480fc6401700488d05e58a6300c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d1b289c00488d55b0488d4d904489ee4889442410c5f8108578ffffffc5f8110424e84995e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e87e6d2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e83f6d2c00"),
+        ElfPatch.revert(17792127L,
+            "4889f3e927010000", 295,
+            "418b47444531e4bf300000004889f34401f0413b473848c745b800000000410f96c4e85a6b2c00c5fc10055a6e6100488945b049b939000000360000004c8d05fc6d610048c745c02000000048c745c82f0000004c898d78ffffff4c894580c5fc1100c6402000488d056c806400c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d3e259c00488d55b0488d4d904489e64889442410c5f8108578ffffffc5f8110424e86c92e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e8a16a2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e8626a2c00"),
         // Оптимизации аллокатора TLSF (lzcnt/tzcnt)
         new ElfPatch(14832975L, "b93f00000031d2662e0f1f840000000000480fa3c8721348ffc9ffc283fa4075f0", "f3480fbdd0b93f0000004829d183fa4075180f1f8400000000000f1f8000000000"),
         new ElfPatch(14833209L, "b83f0000006690480fa3c1721548ffc841ffc74183ff4075ee", "f34c0fbdf9b83f0000004c29f84183ff40750f660f1f440000"),
