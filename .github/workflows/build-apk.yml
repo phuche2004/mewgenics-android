@@ -24,7 +24,7 @@ jobs:
     env:
       BASE_APK_URL: https://github.com/SFEZSergey/mewgenics-android/releases/download/v0.1.10-Beta/Mewgenics-0.1.10-beta.apk
       SDL_COMMIT: 2747162d9ab6fcb850991434eed9e109e543eebd
-      ADRENO_COMMIT: 8fae8ce25433b3f0e5fb91f7a3fb59d5e67f6841
+      ADRENO_COMMIT: 8fae8ce254dfc1344527e05301e43f37dea2df80
 
     steps:
       - name: Checkout repository
