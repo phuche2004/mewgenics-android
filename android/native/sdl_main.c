@@ -6,6 +6,7 @@
 #endif
 #include <adrenotools/driver.h>
 #include <android/log.h>
+#define LOG(prio, ...) __android_log_print(prio, "AnyPS5", __VA_ARGS__)
 #include <dirent.h>
 #include <sched.h>
 #include <signal.h>
@@ -288,8 +289,6 @@ static void *autopilot(void *arg) {
 
 extern int box64_main(int argc, const char **argv, char **env);
 extern char **environ;
-
-#define LOG(prio, ...) __android_log_print(prio, "AnyPS5", __VA_ARGS__)
 
 static void setdefault(const char *name, const char *value) { setenv(name, value, 0); }
 
