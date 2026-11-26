@@ -1244,12 +1244,15 @@ static void zeroTexture(SDL_GPURenderer *renderer, SDL_GPUTexture *texture, cons
         }
     }
     if (!target) real.EndCopyPass(cb);
-    // Wait until it is done: a texture still in use when the title first writes it with cycle=true
-    // would be cycled to a fresh (unzeroed) internal image.
-    SDL_GPUFence *fence = real.SubmitAndAcquireFence(cb);
-    if (fence) {
-        real.WaitForFences(renderer, true, &fence, 1);
-        real.ReleaseFence(renderer, fence);
+    // Only wait synchronously when cycleWrites is active or clearing via the shared zeroBuffer.
+    if (target && !cycleWrites) {
+        real.Submit(cb);
+    } else {
+        SDL_GPUFence *fence = real.SubmitAndAcquireFence(cb);
+        if (fence) {
+            real.WaitForFences(renderer, true, &fence, 1);
+            real.ReleaseFence(renderer, fence);
+        }
     }
 }
 
@@ -1287,13 +1290,7 @@ static uint64_t L_CreateTexture(uint64_t a0, uint64_t a1)
 static void installOverrides(SDL_GPUDevice *device)
 {
     const char *size = getenv("APS5_SDLGPU_CANVAS");  // WxH of the title's canvas; 0 = no letterbox
-    if (size && *size) {
-        if (sscanf(size, "%ux%u", &canvasW, &canvasH) != 2) canvasW = canvasH = 0;
-    } else {
-        const char *res = getenv("APS5_OUTPUT_RES");
-        if (res && strcmp(res, "720") == 0) { canvasW = 1280; canvasH = 720; }
-        else if (res && strcmp(res, "540") == 0) { canvasW = 960; canvasH = 540; }
-    }
+    if (size && *size && sscanf(size, "%ux%u", &canvasW, &canvasH) != 2) canvasW = canvasH = 0;
     waitEachSubmit = getenv("APS5_SDLGPU_WAIT_EACH_SUBMIT") != NULL;
     if (waitEachSubmit) {
         tracing = true;

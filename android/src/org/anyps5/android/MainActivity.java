@@ -353,7 +353,7 @@ public final class MainActivity extends Activity {
         row(list, t("Привязка потоков app.elf к большим ядрам (CPU 4-7)", "Pin app.elf threads to big cores (CPU 4-7)"), affinityBox);
         CheckBox sampleBox = option("", launcherValue("APS5_SAMPLE") != null && !"0".equals(launcherValue("APS5_SAMPLE")));
         sampleBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-            setLauncherValue("APS5_SAMPLE", on ? "all" : null);
+            setLauncherValue("APS5_SAMPLE", on ? "app.elf" : null);
         }});
         row(list, t("Профайлер CPU (sample.log / sample-total.txt)", "CPU hotspot profiler (sample.log / sample-total.txt)"), sampleBox);
         CheckBox countsBox = option("", launcherSetting("APS5_SDLGPU_COUNTS"));
@@ -1052,26 +1052,22 @@ public final class MainActivity extends Activity {
 
     private void initDefaultDiagnostics() {
         final android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
-        if (!prefs.getBoolean("k50_diag_init_v2", false)) {
-            if (launcherValue("APS5_CPU_AFFINITY") == null) setLauncherValue("APS5_CPU_AFFINITY", "1");
-            if (launcherValue("APS5_SAMPLE") == null) setLauncherValue("APS5_SAMPLE", "all");
-            if (launcherValue("APS5_SDLGPU_COUNTS") == null) setLauncherValue("APS5_SDLGPU_COUNTS", "1");
-            prefs.edit().putBoolean("k50_diag_init_v2", true).apply();
+        if (!prefs.getBoolean("k50_diag_reset_v3", false)) {
+            setLauncherValue("APS5_CPU_AFFINITY", null);
+            setLauncherValue("APS5_SAMPLE", null);
+            setLauncherValue("APS5_SDLGPU_COUNTS", null);
+            prefs.edit().putBoolean("k50_diag_reset_v3", true).apply();
         }
     }
 
     private String desiredResProfile() {
-        final String res = launcherValue("APS5_OUTPUT_RES");
-        if ("720".equals(res)) return "720";
-        if ("540".equals(res)) return "540";
         return "1080";
     }
 
     private void applyResolutionCanvas() {
-        final String profile = desiredResProfile();
-        if ("720".equals(profile)) setLauncherValue("APS5_SDLGPU_CANVAS", "1280x720");
-        else if ("540".equals(profile)) setLauncherValue("APS5_SDLGPU_CANVAS", "960x540");
-        else setLauncherValue("APS5_SDLGPU_CANVAS", null);
+        // Keep app.elf + SDL_GPU canvas at 1920x1080 so touch/mouse coordinates stay aligned;
+        // APS5_OUTPUT_RES scales the physical Android swapchain via hostwin.c.
+        setLauncherValue("APS5_SDLGPU_CANVAS", null);
     }
 
     private String resolutionLabel(String value) {

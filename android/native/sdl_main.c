@@ -711,7 +711,7 @@ static void *sampler(void *arg) {
         int threads = 1;
         tids[0] = sample_tid;
         if (sample_prefix != NULL) threads = sample_threads(tids, 64);
-        for (int i = 0; i < 2500; ++i) {
+        for (int i = 0; i < 500; ++i) {
             // Только работающие потоки (R в /proc/self/task/N/stat): ждущие показывали бы ожидание в
             // libc и прятали поток, который действительно занимает ядро.
             for (int k = 0; k < threads; ++k) {
@@ -720,7 +720,7 @@ static void *sampler(void *arg) {
                 syscall(SYS_tgkill, getpid(), tid, SIGRTMIN + 18);
                 break;
             }
-            usleep(2000);
+            usleep(10000);
         }
         unsigned head = __atomic_load_n(&sample_head, __ATOMIC_RELAXED);
         int used = 0, usedCallers = 0; unsigned total = 0, totalCallers = 0;
@@ -910,7 +910,7 @@ static void *adpf_thread(void *arg) {
     return NULL;
 }
 
-// Keep app.elf and hot render threads on Cortex-A78 big cores (CPU 4-7) when available.
+// Keep only the top 3 busiest app.elf threads on Cortex-A78 big cores (CPU 4-7) without crowding workers/drivers.
 static void *affinity_thread(void *arg) {
     (void)arg;
     pthread_setname_np(pthread_self(), "aps5-affinity");
@@ -935,23 +935,15 @@ static void *affinity_thread(void *arg) {
         fprintf(stderr, "[affinity] skipping (CPUs 4-7 unavailable in cpuset)\n");
         return NULL;
     }
-    static pid_t pinned[512];
-    static int pinned_count = 0;
-    static unsigned pinned_next = 0;
-    bool logged_initial = false;
+    pid_t pinned[3] = {0, 0, 0};
     for (;;) {
+        struct { pid_t tid; uint64_t rt; } top[3] = {{0, 0}, {0, 0}, {0, 0}};
         DIR *dir = opendir("/proc/self/task");
-        int newly_pinned = 0;
         if (dir != NULL) {
             struct dirent *entry;
             while ((entry = readdir(dir)) != NULL) {
                 if (entry->d_name[0] < '0' || entry->d_name[0] > '9') continue;
                 const pid_t tid = (pid_t)atoi(entry->d_name);
-                bool seen = false;
-                for (int i = 0; i < pinned_count; ++i) {
-                    if (pinned[i] == tid) { seen = true; break; }
-                }
-                if (seen) continue;
                 char path[64], name[32] = "";
                 snprintf(path, sizeof(path), "/proc/self/task/%d/comm", (int)tid);
                 FILE *comm = fopen(path, "r");
@@ -959,22 +951,35 @@ static void *affinity_thread(void *arg) {
                 if (fgets(name, sizeof(name), comm) == NULL) name[0] = '\0';
                 fclose(comm);
                 name[strcspn(name, "\n")] = '\0';
-                if (strcmp(name, "app.elf") == 0 || strcmp(name, "RenderThread") == 0 || strncmp(name, "mali-", 5) == 0) {
-                    if (sched_setaffinity(tid, sizeof(big_cores), &big_cores) == 0) {
-                        ++newly_pinned;
-                        pinned[pinned_next % 512] = tid;
-                        ++pinned_next;
-                        if (pinned_count < 512) ++pinned_count;
+                if (strcmp(name, "app.elf") != 0) continue;
+                const uint64_t rt = adpf_runtime(tid);
+                for (int slot = 0; slot < 3; ++slot) {
+                    if (rt > top[slot].rt) {
+                        for (int move = 2; move > slot; --move) top[move] = top[move - 1];
+                        top[slot].tid = tid;
+                        top[slot].rt = rt;
+                        break;
                     }
                 }
             }
             closedir(dir);
         }
-        if (!logged_initial && pinned_count > 0) {
-            fprintf(stderr, "[affinity] pinned %d heavy threads to big cores (CPU 4-7, %d cores active)\n", pinned_count, big_count);
-            logged_initial = true;
-        } else if (newly_pinned > 0) {
-            fprintf(stderr, "[affinity] pinned +%d threads (total %u) to CPU 4-7\n", newly_pinned, pinned_next);
+        for (int old_i = 0; old_i < 3; ++old_i) {
+            if (pinned[old_i] == 0) continue;
+            bool still_top = false;
+            for (int new_i = 0; new_i < 3; ++new_i) {
+                if (top[new_i].tid == pinned[old_i]) { still_top = true; break; }
+            }
+            if (!still_top) sched_setaffinity(pinned[old_i], sizeof(allowed), &allowed);
+        }
+        bool changed = false;
+        for (int i = 0; i < 3; ++i) {
+            if (top[i].tid != pinned[i]) changed = true;
+            pinned[i] = top[i].tid;
+            if (top[i].tid != 0) sched_setaffinity(top[i].tid, sizeof(big_cores), &big_cores);
+        }
+        if (changed && pinned[0] != 0) {
+            fprintf(stderr, "[affinity] top app.elf threads (%d,%d,%d) on CPU 4-7\n", (int)pinned[0], (int)pinned[1], (int)pinned[2]);
         }
         sleep(3);
     }
