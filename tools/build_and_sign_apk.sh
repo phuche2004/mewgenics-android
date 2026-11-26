@@ -54,6 +54,8 @@ unsigned = Path(os.environ.get("WORKDIR", "/tmp/mewgenics_build")) / "unsigned.a
 dex = (Path(os.environ.get("WORKDIR", "/tmp/mewgenics_build")) / "classes.dex").read_bytes()
 sdlgpu_path = root / "android" / "sdlgpu" / "libaps5sdlgpu.so"
 sdlgpu = sdlgpu_path.read_bytes() if sdlgpu_path.exists() else None
+libmain_path = root / "android" / "native" / "libmain.so"
+libmain = libmain_path.read_bytes() if libmain_path.exists() else None
 shims_dir = root / "android" / "shims"
 
 replacements = {}
@@ -61,6 +63,8 @@ with zipfile.ZipFile(Path(os.environ.get("WORKDIR", "/tmp/mewgenics_build")) / "
     replacements["AndroidManifest.xml"] = resources.read("AndroidManifest.xml")
 if sdlgpu is not None:
     replacements["lib/arm64-v8a/libaps5sdlgpu.so"] = sdlgpu
+if libmain is not None:
+    replacements["lib/arm64-v8a/libmain.so"] = libmain
 for so_file in shims_dir.glob("*.so"):
     replacements[f"lib/arm64-v8a/{so_file.name}"] = so_file.read_bytes()
 

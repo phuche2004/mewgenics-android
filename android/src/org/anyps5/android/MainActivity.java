@@ -69,6 +69,8 @@ public final class MainActivity extends Activity {
         hideSystemBars();
         migrateLibrary();
         ensureActiveGame();
+        initDefaultDiagnostics();
+        applyResolutionCanvas();
         // Хаб: слева иконка выбранной игры, справа её название, статус, «Играть», библиотека игр, настройки.
         final float dp = getResources().getDisplayMetrics().density;
         LinearLayout root = new LinearLayout(this);
@@ -224,6 +226,7 @@ public final class MainActivity extends Activity {
         settingsShown = shown;
         setContentView(shown ? settingsView : homeView);
         if (shown) refreshSettingButtons();
+        else { checkActiveGamePatchAsync(); showStatus(); }
     }
 
     @Override public void onBackPressed() {
@@ -279,17 +282,28 @@ public final class MainActivity extends Activity {
             fps.setText(limits[next] + " FPS");
         }});
         row(list, t("Лимит кадров (45 — меньше нагрев)", "Frame limit (45 = less heat)"), fps);
-        // Разрешение вывода: авто — пропорции экрана, не выше кадра игры (1080p); экран — полное разрешение панели; 720p.
+        // Разрешение вывода: авто — пропорции экрана, не выше кадра игры (1080p); экран — полное разрешение панели; 720p; 540p.
         final Button resolution = new Button(this);
-        final String[] resolutions = {"auto", "native", "720"};
+        final String[] resolutions = {"auto", "native", "720", "540"};
         resolution.setText(resolutionLabel(launcherValue("APS5_OUTPUT_RES")));
         resolution.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) {
             String current = launcherValue("APS5_OUTPUT_RES"); if (current == null) current = "auto";
             int next = 0; for (int i = 0; i < resolutions.length; i++) if (resolutions[i].equals(current)) next = (i + 1) % resolutions.length;
             setLauncherValue("APS5_OUTPUT_RES", next == 0 ? null : resolutions[next]);
+            applyResolutionCanvas();
             resolution.setText(resolutionLabel(launcherValue("APS5_OUTPUT_RES")));
         }});
         row(list, t("Разрешение", "Resolution"), resolution);
+        CheckBox maliNoRobustBox = option("", "0".equals(launcherValue("APS5_SDLGPU_ROBUST")));
+        maliNoRobustBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherValue("APS5_SDLGPU_ROBUST", on ? "0" : null);
+        }});
+        row(list, t("Отключить robustBufferAccess на Mali (быстрее GPU)", "Disable Mali robustBufferAccess (faster GPU)"), maliNoRobustBox);
+        CheckBox keepDontCareBox = option("", launcherSetting("APS5_SDLGPU_KEEP_DONT_CARE"));
+        keepDontCareBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherSetting("APS5_SDLGPU_KEEP_DONT_CARE", on);
+        }});
+        row(list, t("Сохранять DONT_CARE проходы (меньше памяти на Mali)", "Keep DONT_CARE render ops (less Mali RAM bandwidth)"), keepDontCareBox);
         // Вписывание кадра 16:9 в экран: с полосами → заполнить (обрезка краёв) → растянуть.
         final Button scale = new Button(this);
         final String[] scales = {"fit", "fill", "stretch"};
@@ -330,6 +344,23 @@ public final class MainActivity extends Activity {
         Button exportSave = new Button(this); exportSave.setText(t("Экспорт…", "Export…"));
         exportSave.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseExportSave(); } });
         row(list, t("Экспорт сохранений (.sav / .zip)", "Export saves (.sav / .zip)"), exportSave);
+
+        section(list, t("Диагностика и оптимизация (K50)", "Diagnostics & Optimization (K50)"));
+        CheckBox affinityBox = option("", launcherSetting("APS5_CPU_AFFINITY"));
+        affinityBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherSetting("APS5_CPU_AFFINITY", on);
+        }});
+        row(list, t("Привязка потоков app.elf к большим ядрам (CPU 4-7)", "Pin app.elf threads to big cores (CPU 4-7)"), affinityBox);
+        CheckBox sampleBox = option("", launcherValue("APS5_SAMPLE") != null && !"0".equals(launcherValue("APS5_SAMPLE")));
+        sampleBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherValue("APS5_SAMPLE", on ? "all" : null);
+        }});
+        row(list, t("Профайлер CPU (sample.log / sample-total.txt)", "CPU hotspot profiler (sample.log / sample-total.txt)"), sampleBox);
+        CheckBox countsBox = option("", launcherSetting("APS5_SDLGPU_COUNTS"));
+        countsBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherSetting("APS5_SDLGPU_COUNTS", on);
+        }});
+        row(list, t("Счётчики вызовов SDL_GPU каждые 5с в box64.log", "SDL_GPU call counters every 5s in box64.log"), countsBox);
 
         section(list, t("Система", "System"));
         // Игра занимает много памяти, и система выгружает фоновые приложения; Dolby Atmos при этом
@@ -1019,9 +1050,34 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void initDefaultDiagnostics() {
+        final android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
+        if (!prefs.getBoolean("k50_diag_init_v1", false)) {
+            if (launcherValue("APS5_CPU_AFFINITY") == null) setLauncherValue("APS5_CPU_AFFINITY", "1");
+            if (launcherValue("APS5_SAMPLE") == null) setLauncherValue("APS5_SAMPLE", "all");
+            if (launcherValue("APS5_SDLGPU_COUNTS") == null) setLauncherValue("APS5_SDLGPU_COUNTS", "1");
+            prefs.edit().putBoolean("k50_diag_init_v1", true).apply();
+        }
+    }
+
+    private String desiredResProfile() {
+        final String res = launcherValue("APS5_OUTPUT_RES");
+        if ("720".equals(res)) return "720";
+        if ("540".equals(res)) return "540";
+        return "1080";
+    }
+
+    private void applyResolutionCanvas() {
+        final String profile = desiredResProfile();
+        if ("720".equals(profile)) setLauncherValue("APS5_SDLGPU_CANVAS", "1280x720");
+        else if ("540".equals(profile)) setLauncherValue("APS5_SDLGPU_CANVAS", "960x540");
+        else setLauncherValue("APS5_SDLGPU_CANVAS", null);
+    }
+
     private String resolutionLabel(String value) {
         if ("native".equals(value)) return t("Экран ", "Screen ") + displaySize(0);
         if ("720".equals(value)) return "720p " + displaySize(720);
+        if ("540".equals(value)) return "540p " + displaySize(540);
         return t("Авто ", "Auto ") + displaySize(1080);
     }
 
@@ -1434,6 +1490,7 @@ public final class MainActivity extends Activity {
 
     // fresh — добавить игру из выбранной папки дампа (game_tree); иначе запустить выбранную или доделать её импорт.
     private void importAndStart(final boolean fresh) {
+        applyResolutionCanvas();
         final String value = selectedTree();
         final File game = activeGame();
         if (new File(game, "app.elf").isFile() && new File(game, "libs").isDirectory() && (new File(game, "eboot.bin").isFile() || findEbootDirect(game) != null) && (hasUnlinkedGameModules(game) || staleRelinkLayout(game))) {
@@ -2166,20 +2223,40 @@ public final class MainActivity extends Activity {
         final long offset;
         final byte[] orig;
         final byte[] patch;
+        final byte[] alt720;
+        final byte[] alt540;
         ElfPatch(long offset, String origHex, String patchHex) {
-            this(offset, origHex, patchHex, 0);
+            this(offset, origHex, patchHex, null, null, 0);
+        }
+        ElfPatch(long offset, String origHex, String patchHex, String hex720, String hex540) {
+            this(offset, origHex, patchHex, hex720, hex540, 0);
         }
         ElfPatch(long offset, String origHex, String patchHex, int nopPad) {
+            this(offset, origHex, patchHex, null, null, nopPad);
+        }
+        ElfPatch(long offset, String origHex, String patchHex, String hex720, String hex540, int nopPad) {
             this.offset = offset;
             this.orig = hexToBytes(origHex);
-            byte[] p = hexToBytes(patchHex);
-            if (nopPad > 0) {
-                this.patch = new byte[p.length + nopPad];
-                System.arraycopy(p, 0, this.patch, 0, p.length);
-                java.util.Arrays.fill(this.patch, p.length, this.patch.length, (byte) 0x90);
-            } else {
-                this.patch = p;
-            }
+            this.patch = padPatch(hexToBytes(patchHex), nopPad);
+            this.alt720 = hex720 != null ? padPatch(hexToBytes(hex720), nopPad) : null;
+            this.alt540 = hex540 != null ? padPatch(hexToBytes(hex540), nopPad) : null;
+        }
+        private static byte[] padPatch(byte[] p, int nopPad) {
+            if (nopPad <= 0) return p;
+            byte[] out = new byte[p.length + nopPad];
+            System.arraycopy(p, 0, out, 0, p.length);
+            java.util.Arrays.fill(out, p.length, out.length, (byte) 0x90);
+            return out;
+        }
+        byte[] targetFor(String profile) {
+            if ("720".equals(profile) && alt720 != null) return alt720;
+            if ("540".equals(profile) && alt540 != null) return alt540;
+            return patch;
+        }
+        boolean matchesAnyTarget(byte[] cur) {
+            return java.util.Arrays.equals(cur, patch)
+                || (alt720 != null && java.util.Arrays.equals(cur, alt720))
+                || (alt540 != null && java.util.Arrays.equals(cur, alt540));
         }
     }
 
@@ -2202,28 +2279,36 @@ public final class MainActivity extends Activity {
     }
 
     private static final ElfPatch[] MEWGENICS_PATCHES = {
-        // 1080p холст, буферы вывода SDL_GPU, режим экрана и экран мыши
-        new ElfPatch(15222337L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15224306L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15231890L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15232065L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15234762L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15235997L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(19424222L, "000f000070080000", "8007000038040000"),
-        new ElfPatch(15235735L, "70080000", "38040000"),
-        new ElfPatch(15235822L, "000f0000", "80070000"),
-        new ElfPatch(15235828L, "000f0000", "80070000"),
-        new ElfPatch(15235892L, "70080000", "38040000"),
-        new ElfPatch(15235940L, "000f0000", "80070000"),
-        new ElfPatch(15235946L, "70080000", "38040000"),
-        new ElfPatch(15222139L, "000000000000f03f", "000000000000e03f"),
-        new ElfPatch(19423100L, "000f0000", "80070000"),
-        new ElfPatch(19423169L, "70080000", "38040000"),
-        new ElfPatch(19391694L, "498b7d10488d735c488d5358e801b8faff", "c7435c80070000c74358380400000f1f00"),
+        // Render canvas & SDL_GPU swapchain (supports 1080p / 720p / 540p while keeping mouse bounds at 1080p)
+        new ElfPatch(15222337L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15224306L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15231890L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15232065L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15234762L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15235997L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(19424222L, "000f000070080000", "8007000038040000", "00050000d0020000", "c00300001c020000"),
+        new ElfPatch(15235735L, "70080000", "38040000", "d0020000", "1c020000"),
+        new ElfPatch(15235822L, "000f0000", "80070000", "00050000", "c0030000"),
+        new ElfPatch(15235828L, "000f0000", "80070000", "00050000", "c0030000"),
+        new ElfPatch(15235892L, "70080000", "38040000", "d0020000", "1c020000"),
+        new ElfPatch(15235940L, "000f0000", "80070000", "00050000", "c0030000"),
+        new ElfPatch(15235946L, "70080000", "38040000", "d0020000", "1c020000"),
+        new ElfPatch(15222139L, "000000000000f03f", "000000000000e03f", "555555555555d53f", "000000000000d03f"),
+        new ElfPatch(19423100L, "000f0000", "80070000", "00050000", "c0030000"),
+        new ElfPatch(19423169L, "70080000", "38040000", "d0020000", "1c020000"),
+        new ElfPatch(19391694L, "498b7d10488d735c488d5358e801b8faff", "c7435c80070000c74358380400000f1f00", "c7435c00050000c74358d00200000f1f00", "c7435cc0030000c743581c0200000f1f00"),
+        // Mouse bounds stay at 1920x1080 so TouchControlsView + NativeMouse stay aligned across resolutions
         new ElfPatch(27708552L, "000f000070080000", "8007000038040000"),
         new ElfPatch(14837120L, "03", "01"),
         // SWF BitmapFillAtlas 4096 (против вылетов на заставках)
         new ElfPatch(15671154L, "e8b91dfaff", "b800100000"),
+        // LinearAllocator fast paths (bypass assertion formatting + heap allocs on every alloc/realloc)
+        new ElfPatch(17791361L,
+            "4189d6488b00488945d085d27404448b7344458d24364531ed443b6338bf200000004889b570ffffff48c745b800000000410f96c5e8456e2c00c5f81005e7b7620048b96c6f636b73697a65488945b049b9200000002d0000004c8d05dd70610048c745c01700000048c745c81f0000004c898d78ffffff4c894580c5f811004889480fc6401700488d05e58a6300c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d1b289c00488d55b0488d4d904489ee4889442410c5f8108578ffffffc5f8110424e84995e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e87e6d2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e83f6d2c00",
+            "4889b570ffffff4189d685d27404448b7344458d2436e935010000", 309),
+        new ElfPatch(17792127L,
+            "418b47444531e4bf300000004889f34401f0413b473848c745b800000000410f96c4e85a6b2c00c5fc10055a6e6100488945b049b939000000360000004c8d05fc6d610048c745c02000000048c745c82f0000004c898d78ffffff4c894580c5fc1100c6402000488d056c806400c5f857c0c5f811459048c745a00600000048c745a80f00000066c745947274c745904173736548894588488b4588488d3d3e259c00488d55b0488d4d904489e64889442410c5f8108578ffffffc5f8110424e86c92e9ff488b45a84883f8107221488b7d90488d70014881fe00100000720b488b7ff84883c0284889c6e8a16a2c00488b45c848c745a00000000048c745a80f000000c64590004883f8107221488b7db0488d70014881fe00100000720b488b7ff84883c0284889c6e8626a2c00",
+            "4889f3e927010000", 295),
         // Оптимизации аллокатора TLSF (lzcnt/tzcnt)
         new ElfPatch(14832975L, "b93f00000031d2662e0f1f840000000000480fa3c8721348ffc9ffc283fa4075f0", "f3480fbdd0b93f0000004829d183fa4075180f1f8400000000000f1f8000000000"),
         new ElfPatch(14833209L, "b83f0000006690480fa3c1721548ffc841ffc74183ff4075ee", "f34c0fbdf9b83f0000004c29f84183ff40750f660f1f440000"),
@@ -2253,6 +2338,7 @@ public final class MainActivity extends Activity {
             result.error = "app.elf is missing";
             return result;
         }
+        final String resProfile = desiredResProfile();
         boolean modified = false;
         try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(elf, apply ? "rw" : "r")) {
             if (raf.length() < 64) throw new Exception("ELF header is truncated");
@@ -2271,8 +2357,9 @@ public final class MainActivity extends Activity {
                 raf.seek(p.offset);
                 byte[] cur = new byte[p.orig.length];
                 raf.readFully(cur);
-                if (java.util.Arrays.equals(cur, p.patch)) result.patched++;
-                else if (java.util.Arrays.equals(cur, p.orig)) pending.add(p);
+                byte[] target = p.targetFor(resProfile);
+                if (java.util.Arrays.equals(cur, target)) result.patched++;
+                else if (java.util.Arrays.equals(cur, p.orig) || p.matchesAnyTarget(cur)) pending.add(p);
                 else result.incompatible++;
             }
 
@@ -2281,17 +2368,18 @@ public final class MainActivity extends Activity {
             if (apply && result.incompatible == 0) {
                 for (ElfPatch p : pending) {
                     raf.seek(p.offset);
-                    raf.write(p.patch);
+                    raf.write(p.targetFor(resProfile));
                     modified = true;
                 }
                 if (modified) raf.getFD().sync();
                 result.patched = 0;
                 result.pending = 0;
                 for (ElfPatch p : MEWGENICS_PATCHES) {
+                    byte[] target = p.targetFor(resProfile);
                     raf.seek(p.offset);
-                    byte[] cur = new byte[p.patch.length];
+                    byte[] cur = new byte[target.length];
                     raf.readFully(cur);
-                    if (java.util.Arrays.equals(cur, p.patch)) result.patched++;
+                    if (java.util.Arrays.equals(cur, target)) result.patched++;
                     else result.pending++;
                 }
                 if (result.patched != MEWGENICS_PATCHES.length) result.error = "post-patch verification failed";
@@ -2307,7 +2395,7 @@ public final class MainActivity extends Activity {
             File[] files = cacheDir.listFiles();
             if (files != null) for (File f : files) if (f.getName().contains("app.elf")) f.delete();
         }
-        android.util.Log.i("AnyPS5", "app.elf patches: " + result.patched + "/" + MEWGENICS_PATCHES.length
+        android.util.Log.i("AnyPS5", "app.elf patches (" + resProfile + "p): " + result.patched + "/" + MEWGENICS_PATCHES.length
                 + " verified, " + result.pending + " pending, " + result.incompatible + " incompatible"
                 + (result.error == null ? "" : " (" + result.error + ")"));
         return result;

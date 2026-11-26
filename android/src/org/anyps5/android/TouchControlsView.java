@@ -87,6 +87,8 @@ public final class TouchControlsView extends View {
     private float mouseX, mouseY, mouseStartX, mouseStartY, mouseRestX, mouseRestY;
     private long mouseDownTime;
     private boolean mouseMoved, mouseSecondFinger, mouseDragging;
+    private int lastDirectX = Integer.MIN_VALUE, lastDirectY = Integer.MIN_VALUE, lastDirectBtn = -1;
+    private boolean lastDirectPressed = false;
     private static final long MOUSE_TAP_MS = 250, DEFAULT_LONG_PRESS_MS = 400L;
     private final long longPressMs;
     private float opacity;
@@ -296,6 +298,7 @@ public final class TouchControlsView extends View {
         final int action = event.getActionMasked();
         final int index = event.getActionIndex();
         boolean consumed = false;
+        boolean needRedraw = false;
         switch (action) {
             case MotionEvent.ACTION_DOWN:
             case MotionEvent.ACTION_POINTER_DOWN: {
@@ -307,6 +310,7 @@ public final class TouchControlsView extends View {
                     break;
                 }
                 consumed = true;
+                needRedraw = true;
                 if (c == toggle) {
                     visible = !visible;
                     preferences.edit().putBoolean("visible", visible).apply();
@@ -323,6 +327,7 @@ public final class TouchControlsView extends View {
                     if (id < held.length && held[id] != null) {
                         track(held[id], event.getX(i), event.getY(i));
                         consumed = true;
+                        needRedraw = true;
                     }
                 }
                 if (mousePointer >= 0) consumed |= mouseMove(event);
@@ -334,11 +339,13 @@ public final class TouchControlsView extends View {
                     release(held[id]);
                     held[id] = null;
                     consumed = true;
+                    needRedraw = true;
                 }
                 if (id == mousePointer || id == mouseExtraPointer) consumed |= mouseUp(event, id);
                 break;
             }
             case MotionEvent.ACTION_CANCEL:
+                if (visible) needRedraw = true;
                 releaseAll();
                 removeCallbacks(longPressRunnable);
                 if (mousePointer >= 0) {
@@ -358,7 +365,7 @@ public final class TouchControlsView extends View {
             if (visible && buttons != 0) {
                 send();
             }
-            invalidate();
+            if (needRedraw) invalidate();
         }
         return consumed;
     }
@@ -478,9 +485,15 @@ public final class TouchControlsView extends View {
         return true;
     }
 
-    private static void direct(int gx, int gy, int button, boolean pressed) {
+    private void direct(int gx, int gy, int button, boolean pressed) {
+        if (gx == lastDirectX && gy == lastDirectY && button == lastDirectBtn && pressed == lastDirectPressed) {
+            return;
+        }
+        lastDirectX = gx;
+        lastDirectY = gy;
+        lastDirectBtn = button;
+        lastDirectPressed = pressed;
         try {
-            android.util.Log.i("TouchControlsView", "direct: (" + gx + ", " + gy + ") btn=" + button + " pressed=" + pressed);
             GameActivity.nativeTouchDirect(gx, gy, button, pressed);
         } catch (Throwable t) {
             android.util.Log.e("TouchControlsView", "direct error: " + t.getMessage());

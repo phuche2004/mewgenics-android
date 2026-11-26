@@ -425,14 +425,28 @@ static void texDump(SDL_GPUCommandBuffer *cb)
     }
 }
 
+static bool envFlagEnabled(const char *name)
+{
+    const char *v = getenv(name);
+    return v != NULL && *v != '\0' && strcmp(v, "0") != 0;
+}
+
 static struct timespec lastPresentTime;
 static void limitFps(void)
 {
+    static uint64_t targetNs = UINT64_MAX;
+    if (targetNs == UINT64_MAX) {
+        const char *lim = getenv("APS5_FPS_LIMIT");
+        int fps = lim ? atoi(lim) : 60;
+        if (lim && strcmp(lim, "0") == 0) targetNs = 0;
+        else if (fps >= 10 && fps <= 240) targetNs = 1000000000ULL / (uint64_t)fps;
+        else targetNs = 16666667ULL; // 60 FPS (~16.67 ms)
+    }
+    if (targetNs == 0) return;
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC, &now);
     if (lastPresentTime.tv_sec != 0) {
         uint64_t diffNs = (uint64_t)(now.tv_sec - lastPresentTime.tv_sec) * 1000000000ULL + (uint64_t)(now.tv_nsec - lastPresentTime.tv_nsec);
-        const uint64_t targetNs = 16666667ULL; // 60 FPS (~16.67 ms)
         if (diffNs < targetNs) {
             uint64_t waitNs = targetNs - diffNs;
             struct timespec req = {(time_t)(waitNs / 1000000000ULL), (long)(waitNs % 1000000000ULL)};
@@ -1082,7 +1096,7 @@ static uint64_t L_BeginRenderPass(uint64_t a0, uint64_t a1, uint64_t a2, uint64_
     // title draws parts of targets it opened with DONT_CARE and samples them later); on a tiler like
     // Adreno DONT_CARE leaves garbage tiles. -> LOAD / STORE. APS5_SDLGPU_KEEP_DONT_CARE=1 keeps them.
     static int keep = -1;
-    if (keep < 0) keep = getenv("APS5_SDLGPU_KEEP_DONT_CARE") != NULL;
+    if (keep < 0) keep = envFlagEnabled("APS5_SDLGPU_KEEP_DONT_CARE");
     {
         SDL_GPUColorTargetInfo colors[8];
         const Uint32 n = (Uint32)a2 < 8 ? (Uint32)a2 : 8;
@@ -1120,9 +1134,11 @@ static uint64_t L_MapTransferBuffer(uint64_t a0, uint64_t a1, uint64_t a2)
 
 static uint64_t L_Blit(uint64_t a0, uint64_t a1)
 {
+    static int keepBlit = -1;
+    if (keepBlit < 0) keepBlit = envFlagEnabled("APS5_SDLGPU_KEEP_DONT_CARE");
     SDL_GPUBlitInfo info = *(const SDL_GPUBlitInfo *)(uintptr_t)a1;
     if (!cycleWrites) info.cycle = false;
-    if (info.load_op == SDL_GPU_LOADOP_DONT_CARE && !getenv("APS5_SDLGPU_KEEP_DONT_CARE")) info.load_op = SDL_GPU_LOADOP_LOAD;
+    if (info.load_op == SDL_GPU_LOADOP_DONT_CARE && !keepBlit) info.load_op = SDL_GPU_LOADOP_LOAD;
     return A_Blit(a0, (uint64_t)(uintptr_t)&info);
 }
 
@@ -1271,7 +1287,13 @@ static uint64_t L_CreateTexture(uint64_t a0, uint64_t a1)
 static void installOverrides(SDL_GPUDevice *device)
 {
     const char *size = getenv("APS5_SDLGPU_CANVAS");  // WxH of the title's canvas; 0 = no letterbox
-    if (size && sscanf(size, "%ux%u", &canvasW, &canvasH) != 2) canvasW = canvasH = 0;
+    if (size && *size) {
+        if (sscanf(size, "%ux%u", &canvasW, &canvasH) != 2) canvasW = canvasH = 0;
+    } else {
+        const char *res = getenv("APS5_OUTPUT_RES");
+        if (res && strcmp(res, "720") == 0) { canvasW = 1280; canvasH = 720; }
+        else if (res && strcmp(res, "540") == 0) { canvasW = 960; canvasH = 540; }
+    }
     waitEachSubmit = getenv("APS5_SDLGPU_WAIT_EACH_SUBMIT") != NULL;
     if (waitEachSubmit) {
         tracing = true;
