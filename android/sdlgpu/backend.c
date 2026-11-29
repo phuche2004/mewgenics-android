@@ -279,10 +279,11 @@ static void dumpCounts(void)
 // Agc path: "[fps] N (frame M)" every 5 s; while the file APS5_DUMP_TRIGGER exists, the canvas of one
 // frame (at most one per second) goes to frame_000.bmp next to it, scaled down by APS5_DUMP_SCALE.
 static Uint64 presents;
-static float liveFps;
+static int liveFpsX10 = -1;
 EXPORT float Aps5SdlGpu_GetFps(void)
 {
-    return __atomic_load_n(&liveFps, __ATOMIC_RELAXED);
+    const int v = __atomic_load_n(&liveFpsX10, __ATOMIC_RELAXED);
+    return v >= 0 ? (float)v / 10.0f : -1.0f;
 }
 static void countPresent(void)
 {
@@ -294,8 +295,8 @@ static void countPresent(void)
     ++presents;
     if (!liveSince) { liveSince = ms; liveStartFrames = presents; }
     else if (ms - liveSince >= 500) {
-        const float fps = (float)(presents - liveStartFrames) * 1000.0f / (float)(ms - liveSince);
-        __atomic_store_n(&liveFps, fps, __ATOMIC_RELAXED);
+        const int fpsX10 = (int)((presents - liveStartFrames) * 10000 / (ms - liveSince));
+        __atomic_store_n(&liveFpsX10, fpsX10, __ATOMIC_RELAXED);
         liveSince = ms;
         liveStartFrames = presents;
     }
