@@ -472,6 +472,19 @@ JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeSaveDynacache(
     pthread_cond_signal(&dynacache_cond);
     pthread_mutex_unlock(&dynacache_mutex);
 }
+
+JNIEXPORT jfloat JNICALL Java_org_anyps5_android_GameActivity_nativeCurrentFps(JNIEnv *env, jclass cls) {
+    (void)env;
+    (void)cls;
+    typedef float (*GetFpsFn)(void);
+    static GetFpsFn get_fps = NULL;
+    if (get_fps == NULL) {
+        void *h = dlopen("libaps5sdlgpu.so", RTLD_NOLOAD | RTLD_LAZY);
+        if (h != NULL) get_fps = (GetFpsFn)dlsym(h, "Aps5SdlGpu_GetFps");
+        if (get_fps == NULL) get_fps = (GetFpsFn)dlsym(RTLD_DEFAULT, "Aps5SdlGpu_GetFps");
+    }
+    return get_fps != NULL ? (jfloat)get_fps() : -1.0f;
+}
 // Автозахват кадров (APS5_AUTODUMP=<строка лога>, нужен и APS5_DUMP_TRIGGER=<файл>): поток читает свой
 // box64.log, и когда в нём впервые появляется эта строка (например "pass 805000b4" — проходы боя Mewgenics),
 // через 5 с создаёт файл-триггер на 0,3 с (VulkanDevice сохраняет кадры, пока файл есть), и так

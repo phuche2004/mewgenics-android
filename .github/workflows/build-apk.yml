@@ -1,4 +1,4 @@
-name: Build Mewgenics K50 APK
+name: Build Mewgenics Mali APK
 
 on:
   push:
@@ -148,16 +148,16 @@ jobs:
             -lc++_shared -landroid -ldl -llog -Wl,-soname,libmain.so -o android/native/libmain.so
           "$NDK_BIN/llvm-strip" --strip-debug android/native/libmain.so
 
-      - name: Build and sign Mewgenics K50 APK
+      - name: Build and sign Mewgenics Mali APK
         run: |
           export BASE_APK="${{ runner.temp }}/base_apk/Mewgenics-0.1.10-beta.apk"
-          export OUTPUT_APK="${{ github.workspace }}/Mewgenics-k50.apk"
+          export OUTPUT_APK="${{ github.workspace }}/Mewgenics-mali.apk"
           export WORKDIR="${{ runner.temp }}/mewgenics_build"
           bash tools/build_and_sign_apk.sh
 
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Mewgenics-k50-apk
-          path: Mewgenics-k50.apk
+          name: Mewgenics-mali-apk
+          path: Mewgenics-mali.apk
           if-no-files-found: error

@@ -22,11 +22,21 @@ public final class GameActivity extends SDLActivity {
     static native void nativeTextInputDone(String text);
     // Сохранить кэш трансляции box64 (в фоне, отдельным потоком libmain); реализовано в libmain.
     static native void nativeSaveDynacache();
+    // Текущий FPS из libaps5sdlgpu.so (через libmain); возвращает < 0, если ещё не готов.
+    static native float nativeCurrentFps();
 
     private final android.os.Handler textPoll = new android.os.Handler(android.os.Looper.getMainLooper());
     private android.app.AlertDialog textDialog;
+    private android.widget.TextView fpsText;
     private final Runnable pollText = new Runnable() { @Override public void run() {
         try {
+            if (fpsText != null) {
+                final float fps = nativeCurrentFps();
+                if (fps >= 0.0f) {
+                    fpsText.setText(String.format(java.util.Locale.US, "%.1f FPS", fps));
+                    fpsText.setTextColor(fps >= 45.0f ? 0xff7dff9b : (fps >= 25.0f ? 0xffffe066 : 0xffff7070));
+                }
+            }
             if (textDialog != null && !nativeTextInputPending()) {
                 // Игра прервала ввод.
                 textDialog.dismiss();
@@ -71,6 +81,28 @@ public final class GameActivity extends SDLActivity {
         if (mLayout != null) {
             mLayout.setMotionEventSplittingEnabled(true);
             mLayout.addView(new TouchControlsView(this), new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            if (getSharedPreferences("MainActivity", MODE_PRIVATE).getBoolean("show_fps", false)) {
+                final float dp = getResources().getDisplayMetrics().density;
+                final android.widget.FrameLayout overlay = new android.widget.FrameLayout(this);
+                overlay.setClickable(false);
+                overlay.setFocusable(false);
+                fpsText = new android.widget.TextView(this);
+                fpsText.setText("-- FPS");
+                fpsText.setTextColor(0xffffffff);
+                fpsText.setTextSize(12);
+                fpsText.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+                fpsText.setBackgroundColor(0x99000000);
+                fpsText.setPadding((int)(8 * dp), (int)(4 * dp), (int)(8 * dp), (int)(4 * dp));
+                fpsText.setClickable(false);
+                fpsText.setFocusable(false);
+                final android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.TOP | android.view.Gravity.START);
+                lp.leftMargin = (int)(16 * dp);
+                lp.topMargin = (int)(12 * dp);
+                overlay.addView(fpsText, lp);
+                mLayout.addView(overlay, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
         }
     }
 

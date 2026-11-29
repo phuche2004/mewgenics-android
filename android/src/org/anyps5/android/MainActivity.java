@@ -266,10 +266,10 @@ public final class MainActivity extends Activity {
         section(list, t("Графика", "Graphics"));
         driverButton = new Button(this);
         driverButton.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseDriver(); } });
-        row(list, t("Драйвер GPU", "GPU driver"), driverButton);
+        row(list, t("Драйвер GPU (Snapdragon: Turnip, Mali/другие: System)", "GPU driver (Snapdragon: Turnip, Mali/other: System)"), driverButton);
         CheckBox turboBox = option("", launcherSetting("APS5_GPU_TURBO"));
         turboBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { setLauncherSetting("APS5_GPU_TURBO", on); } });
-        row(list, t("Турбо GPU (держит частоты GPU высокими; больше нагрев)", "GPU turbo (keeps GPU clocks high; more heat)"), turboBox);
+        row(list, t("Турбо GPU (только Snapdragon/Turnip; больше нагрев)", "GPU turbo (Snapdragon/Turnip only; more heat)"), turboBox);
         // Лимит кадров против нагрева: 60 (без лимита) → 45 → 30.
         final Button fps = new Button(this);
         final String[] limits = {"60", "45", "30"};
@@ -282,6 +282,11 @@ public final class MainActivity extends Activity {
             fps.setText(limits[next] + " FPS");
         }});
         row(list, t("Лимит кадров (45 — меньше нагрев)", "Frame limit (45 = less heat)"), fps);
+        CheckBox showFpsBox = option("", getPreferences(MODE_PRIVATE).getBoolean("show_fps", false));
+        showFpsBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            getPreferences(MODE_PRIVATE).edit().putBoolean("show_fps", on).apply();
+        }});
+        row(list, t("Показывать FPS в игре", "Show FPS counter in game"), showFpsBox);
         // Разрешение вывода: авто — пропорции экрана, не выше кадра игры (1080p); экран — полное разрешение панели; 720p; 540p.
         final Button resolution = new Button(this);
         final String[] resolutions = {"auto", "native", "720", "540"};
@@ -293,7 +298,7 @@ public final class MainActivity extends Activity {
             applyResolutionCanvas();
             resolution.setText(resolutionLabel(launcherValue("APS5_OUTPUT_RES")));
         }});
-        row(list, t("Разрешение", "Resolution"), resolution);
+        row(list, t("Разрешение вывода (внутри игры всегда 1080p)", "Resolution (output display only; internal stays 1080p)"), resolution);
         CheckBox maliRobustBox = option("", "1".equals(launcherValue("APS5_SDLGPU_ROBUST")));
         maliRobustBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherValue("APS5_SDLGPU_ROBUST", on ? "1" : null);
@@ -303,7 +308,7 @@ public final class MainActivity extends Activity {
         keepDontCareBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherSetting("APS5_SDLGPU_KEEP_DONT_CARE", on);
         }});
-        row(list, t("Сохранять DONT_CARE проходы (меньше памяти на Mali)", "Keep DONT_CARE render ops (less Mali RAM bandwidth)"), keepDontCareBox);
+        row(list, t("[Debug] Сохранять DONT_CARE проходы (эксперимент для Mali)", "Keep DONT_CARE render ops (Debug / experimental)"), keepDontCareBox);
         // Вписывание кадра 16:9 в экран: с полосами → заполнить (обрезка краёв) → растянуть.
         final Button scale = new Button(this);
         final String[] scales = {"fit", "fill", "stretch"};
@@ -345,22 +350,22 @@ public final class MainActivity extends Activity {
         exportSave.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { chooseExportSave(); } });
         row(list, t("Экспорт сохранений (.sav / .zip)", "Export saves (.sav / .zip)"), exportSave);
 
-        section(list, t("Диагностика и оптимизация (K50)", "Diagnostics & Optimization (K50)"));
+        section(list, t("Отладка (только для диагностики)", "Diagnostics (Debug only)"));
         CheckBox affinityBox = option("", launcherSetting("APS5_CPU_AFFINITY"));
         affinityBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherSetting("APS5_CPU_AFFINITY", on);
         }});
-        row(list, t("Привязка потоков app.elf к большим ядрам (CPU 4-7)", "Pin app.elf threads to big cores (CPU 4-7)"), affinityBox);
+        row(list, t("[Debug] Привязка потоков app.elf к CPU 4-7", "Pin app.elf threads to big cores (Debug only)"), affinityBox);
         CheckBox sampleBox = option("", launcherValue("APS5_SAMPLE") != null && !"0".equals(launcherValue("APS5_SAMPLE")));
         sampleBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherValue("APS5_SAMPLE", on ? "all" : null);
         }});
-        row(list, t("Профайлер CPU (sample.log / sample-total.txt)", "CPU hotspot profiler (sample.log / sample-total.txt)"), sampleBox);
+        row(list, t("[Debug] Профайлер CPU (sample.log / sample-total.txt)", "CPU hotspot profiler (Debug only — turn off when playing)"), sampleBox);
         CheckBox countsBox = option("", launcherSetting("APS5_SDLGPU_COUNTS"));
         countsBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherSetting("APS5_SDLGPU_COUNTS", on);
         }});
-        row(list, t("Счётчики вызовов SDL_GPU каждые 5с в box64.log", "SDL_GPU call counters every 5s in box64.log"), countsBox);
+        row(list, t("[Debug] Счётчики вызовов SDL_GPU каждые 5с в box64.log", "SDL_GPU call counters in box64.log (Debug only)"), countsBox);
 
         section(list, t("Система", "System"));
         // Игра занимает много памяти, и система выгружает фоновые приложения; Dolby Atmos при этом
@@ -380,7 +385,7 @@ public final class MainActivity extends Activity {
         row(list, t("Сообщить об ошибке", "Report a problem"), report);
         String version = "";
         try { version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception ignored) {}
-        TextView about = new TextView(this); about.setText("Mewgenics " + version + " · AnyPS5 + box64 + Turnip"); about.setTextColor(0xffa494b8); about.setTextSize(12);
+        TextView about = new TextView(this); about.setText("Mewgenics " + version + " · AnyPS5 + box64 + Vulkan"); about.setTextColor(0xffa494b8); about.setTextSize(12);
         about.setPadding(0, (int)(16*dp), 0, 0);
         list.addView(about);
         return scroll;
@@ -566,8 +571,8 @@ public final class MainActivity extends Activity {
     private void chooseDriver() {
         final java.util.List<DriverPackage> drivers = installedDrivers();
         final java.util.List<String> labels = new java.util.ArrayList<>();
-        labels.add(t("Turnip (встроенный)", "Turnip (built-in)"));
-        labels.add(t("Системный драйвер телефона", "Phone's system driver"));
+        labels.add(t("Turnip (встроенный — только Snapdragon)", "Turnip (built-in — Snapdragon only)"));
+        labels.add(t("Системный драйвер (Mali / Exynos / не Snapdragon)", "Phone's system driver (Mali / Exynos / non-Snapdragon)"));
         for (DriverPackage driver : drivers) labels.add(driver.name);
         labels.add(t("+ Добавить драйвер (.zip)", "+ Add a driver (.zip)"));
         if (!drivers.isEmpty()) labels.add(t("Удалить драйвер…", "Remove a driver…"));
@@ -651,6 +656,7 @@ public final class MainActivity extends Activity {
         driverButton.setText(driverLabel());
         gameLanguageButton.setText(gameLanguageSetting().equals("auto") ? t("Как в системе", "System") + " (" + gameLanguageName(gameLanguageCode()) + ")" : gameLanguageName(gameLanguageCode()));
         uiLanguageButton.setText(uiLanguage().equals("system") ? t("Системный", "System") : uiLanguage().equals("ru") ? "Русский" : "English");
+        refreshGameDisplay();
     }
 
     private void styleButton(Button button, int color, int textSize) {
@@ -710,7 +716,7 @@ public final class MainActivity extends Activity {
         String gameName = readTitleName(game);
         String actId = activeId();
         if (title != null) title.setText(gameName != null ? gameName : (actId != null ? actId : "Mewgenics"));
-        if (subtitle != null) subtitle.setText((actId != null ? actId + " · " : "") + t("PS5 · AnyPS5 + box64 + Turnip", "PS5 · AnyPS5 + box64 + Turnip"));
+        if (subtitle != null) subtitle.setText((actId != null ? actId + " · " : "") + "PS5 · AnyPS5 + box64 · " + driverLabel());
         if (icon != null) {
             android.graphics.Bitmap gameIcon = null;
             for (String path : new String[] {"sce_sys/icon0.png", "app0/sce_sys/icon0.png"}) {
