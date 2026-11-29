@@ -21,6 +21,10 @@ for fn, call in (('VULKAN_DownloadFromTexture', 'vkCmdCopyImageToBuffer'), ('VUL
     count += 1
 
 safe_funcs = '''
+static VkPipelineCache aps5VkPipelineCache = VK_NULL_HANDLE;
+static PFN_vkCreatePipelineCache aps5VkCreatePipelineCache = NULL;
+static PFN_vkGetPipelineCacheData aps5VkGetPipelineCacheData = NULL;
+
 static VkResult SafeGetPhysicalDeviceSurfaceFormatsKHR(
     VkPhysicalDevice physicalDevice,
     VkSurfaceKHR surface,
@@ -195,10 +199,6 @@ s = s.replace(queue_old, queue_new, 1)
 # cannot sample the compressed format supplied by the title, plus a persistent VkPipelineCache
 # to prevent Mali's shader compiler from recompiling pipelines on every hit/restart.
 format_query = '''
-static VkPipelineCache aps5VkPipelineCache = VK_NULL_HANDLE;
-static PFN_vkCreatePipelineCache aps5VkCreatePipelineCache = NULL;
-static PFN_vkGetPipelineCacheData aps5VkGetPipelineCacheData = NULL;
-
 __attribute__((visibility("default"))) void Aps5SdlGpu_InitVulkanPipelineCache(
     SDL_GPURenderer *driverData,
     const char *dir)
