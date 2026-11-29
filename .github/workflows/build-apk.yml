@@ -21,6 +21,8 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     env:
       BASE_APK_URL: https://github.com/SFEZSergey/mewgenics-android/releases/download/v0.1.10-Beta/Mewgenics-0.1.10-beta.apk
       SDL_COMMIT: 2747162d9ab6fcb850991434eed9e109e543eebd
@@ -161,3 +163,14 @@ jobs:
           name: Mewgenics-mali-apk
           path: Mewgenics-mali.apk
           if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases (latest)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Mewgenics Mali (Latest Build)
+          body: "Automated build from main (`${{ github.sha }}`)."
+          files: Mewgenics-mali.apk
+          prerelease: true
+          make_latest: true
