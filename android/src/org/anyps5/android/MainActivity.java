@@ -294,11 +294,11 @@ public final class MainActivity extends Activity {
             resolution.setText(resolutionLabel(launcherValue("APS5_OUTPUT_RES")));
         }});
         row(list, t("Разрешение", "Resolution"), resolution);
-        CheckBox maliNoRobustBox = option("", "0".equals(launcherValue("APS5_SDLGPU_ROBUST")));
-        maliNoRobustBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-            setLauncherValue("APS5_SDLGPU_ROBUST", on ? "0" : null);
+        CheckBox maliRobustBox = option("", "1".equals(launcherValue("APS5_SDLGPU_ROBUST")));
+        maliRobustBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
+            setLauncherValue("APS5_SDLGPU_ROBUST", on ? "1" : null);
         }});
-        row(list, t("Отключить robustBufferAccess на Mali (быстрее GPU)", "Disable Mali robustBufferAccess (faster GPU)"), maliNoRobustBox);
+        row(list, t("Включить robustBufferAccess на Mali (обход вылетов)", "Enable Mali robustBufferAccess (crash workaround)"), maliRobustBox);
         CheckBox keepDontCareBox = option("", launcherSetting("APS5_SDLGPU_KEEP_DONT_CARE"));
         keepDontCareBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
             setLauncherSetting("APS5_SDLGPU_KEEP_DONT_CARE", on);
@@ -353,7 +353,7 @@ public final class MainActivity extends Activity {
         row(list, t("Привязка потоков app.elf к большим ядрам (CPU 4-7)", "Pin app.elf threads to big cores (CPU 4-7)"), affinityBox);
         CheckBox sampleBox = option("", launcherValue("APS5_SAMPLE") != null && !"0".equals(launcherValue("APS5_SAMPLE")));
         sampleBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) {
-            setLauncherValue("APS5_SAMPLE", on ? "app.elf" : null);
+            setLauncherValue("APS5_SAMPLE", on ? "all" : null);
         }});
         row(list, t("Профайлер CPU (sample.log / sample-total.txt)", "CPU hotspot profiler (sample.log / sample-total.txt)"), sampleBox);
         CheckBox countsBox = option("", launcherSetting("APS5_SDLGPU_COUNTS"));
@@ -1052,11 +1052,12 @@ public final class MainActivity extends Activity {
 
     private void initDefaultDiagnostics() {
         final android.content.SharedPreferences prefs = getPreferences(MODE_PRIVATE);
-        if (!prefs.getBoolean("k50_diag_reset_v3", false)) {
+        if (!prefs.getBoolean("k50_diag_reset_v4", false)) {
             setLauncherValue("APS5_CPU_AFFINITY", null);
             setLauncherValue("APS5_SAMPLE", null);
             setLauncherValue("APS5_SDLGPU_COUNTS", null);
-            prefs.edit().putBoolean("k50_diag_reset_v3", true).apply();
+            setLauncherValue("APS5_SDLGPU_ROBUST", null);
+            prefs.edit().putBoolean("k50_diag_reset_v4", true).apply();
         }
     }
 
