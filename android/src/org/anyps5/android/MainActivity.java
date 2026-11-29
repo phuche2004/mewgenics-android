@@ -2349,7 +2349,10 @@ public final class MainActivity extends Activity {
         // Линеаризация и знак координат мыши
         new ElfPatch(14835881L, "83faff0f84fb000000", "e9ff0000000f1f4000"),
         new ElfPatch(14837357L, "0fb7bd2affffff", "0fbfbd2affffff"),
-        new ElfPatch(14837364L, "0fb78528ffffff", "0fbf8528ffffff")
+        new ElfPatch(14837364L, "0fb78528ffffff", "0fbf8528ffffff"),
+        // Anti-slowmo: raise max accumulated frame-time clamp from 8 frames (133ms) to 32 frames (533ms)
+        new ElfPatch(15216624L, "488d14cd00000000", "4889ca48c1e20590"),
+        new ElfPatch(15245302L, "488d14c500000000", "4889c248c1e20590")
     };
 
     private ElfPatchStatus inspectMewgenicsElf(File elf, boolean apply) {
