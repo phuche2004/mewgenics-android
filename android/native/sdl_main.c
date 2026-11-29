@@ -90,16 +90,6 @@ JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeTouchMouse(JNI
     publish(&event);
 }
 
-JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeTouchMouseWheel(JNIEnv *env, jclass cls, jint wheel) {
-    (void)env;
-    (void)cls;
-    const mouse_publish_fn publish = mouse_publish();
-    if (publish == NULL) return;
-    ensure_mouse_connected(publish);
-    const struct aps5_mouse_event event = {.wheel = (int32_t)wheel, .connected = true};
-    publish(&event);
-}
-
 typedef void (*mouse_publish_direct_fn)(int32_t, int32_t, uint32_t, bool, uintptr_t);
 
 static mouse_publish_direct_fn mouse_publish_direct(void) {

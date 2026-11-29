@@ -68,8 +68,6 @@ public final class TouchControlsView extends View {
             new Control("touchpad", KIND_BUTTON, TOUCHPAD, "▭", 0.38f, 0.10f, 5f, true),
             new Control("mleft", KIND_MOUSE_BTN, 1, "L", 0.08f, 0.56f, 6.2f, true),
             new Control("mright", KIND_MOUSE_BTN, 2, "R", 0.08f, 0.72f, 6.2f, true),
-            new Control("mwup", KIND_MOUSE_BTN, 3, "W+", 0.92f, 0.56f, 5.5f, true),
-            new Control("mwdown", KIND_MOUSE_BTN, 4, "W-", 0.92f, 0.72f, 5.5f, true),
         };
     }
 
@@ -88,20 +86,11 @@ public final class TouchControlsView extends View {
     private boolean touchpadMode;
     private boolean disableTouchWithPad;
     private float touchpadSensitivity;
-    private int heldWheelDir = 0;
-    private final Runnable wheelRepeatRunnable = new Runnable() {
-        @Override public void run() {
-            if (heldWheelDir != 0) {
-                try { GameActivity.nativeTouchMouseWheel(heldWheelDir); } catch (Throwable ignored) {}
-                postDelayed(this, 120L);
-            }
-        }
-    };
     // Сенсорная мышь: Direct touch (по умолчанию) hoặc Touchpad (hover).
     private final boolean touchMouse;
     private int mousePointer = -1, mouseExtraPointer = -1;
     private float mouseX, mouseY, mouseStartX, mouseStartY, mouseRestX, mouseRestY;
-    private float touchpadFracX, touchpadFracY;
+    private float cursorX = 960f, cursorY = 540f;
     private long mouseDownTime;
     private boolean mouseMoved, mouseSecondFinger, mouseDragging;
     private int lastDirectX = Integer.MIN_VALUE, lastDirectY = Integer.MIN_VALUE, lastDirectBtn = -1;
@@ -432,7 +421,7 @@ public final class TouchControlsView extends View {
                 removeCallbacks(longPressRunnable);
                 if (mousePointer >= 0) {
                     if (touchpadMode) {
-                        if (mouseDragging) sendMouseDelta(0, 0, 1, false);
+                        if (mouseDragging) direct(Math.round(cursorX), Math.round(cursorY), 1, false);
                     } else {
                         final int gx = toGameX(mouseStartX), gy = toGameY(mouseStartY);
                         direct(gx, gy, 1, false);
@@ -500,7 +489,7 @@ public final class TouchControlsView extends View {
                     performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
                 } catch (Throwable ignored) {}
                 if (touchpadMode) {
-                    sendMouseDelta(0, 0, 1, true);
+                    direct(Math.round(cursorX), Math.round(cursorY), 1, true);
                 } else {
                     final int gx = toGameX(mouseStartX), gy = toGameY(mouseStartY);
                     direct(gx, gy, 1, true);
@@ -517,8 +506,9 @@ public final class TouchControlsView extends View {
             mouseSecondFinger = true;
             removeCallbacks(longPressRunnable);
             if (touchpadMode) {
-                sendMouseDelta(0, 0, 2, true);
-                sendMouseDelta(0, 0, 2, false);
+                final int gx = Math.round(cursorX), gy = Math.round(cursorY);
+                direct(gx, gy, 2, true);
+                direct(gx, gy, 2, false);
             } else {
                 final int gx = toGameX(mouseStartX), gy = toGameY(mouseStartY);
                 direct(gx, gy, 2, true);
@@ -532,11 +522,12 @@ public final class TouchControlsView extends View {
         mousePointer = id;
         mouseX = mouseStartX = event.getX(index);
         mouseY = mouseStartY = event.getY(index);
-        touchpadFracX = touchpadFracY = 0f;
         mouseDownTime = event.getEventTime();
         mouseMoved = mouseSecondFinger = mouseDragging = false;
         if (!touchpadMode) {
             final int gx = toGameX(mouseStartX), gy = toGameY(mouseStartY);
+            cursorX = gx;
+            cursorY = gy;
             direct(gx, gy, 0, false);
         }
         postDelayed(longPressRunnable, longPressMs);
@@ -555,17 +546,13 @@ public final class TouchControlsView extends View {
         if (!mouseSecondFinger) {
             if (touchpadMode) {
                 final float scale = (getHeight() > 0 ? 1080f / getHeight() : 1f) * touchpadSensitivity;
-                touchpadFracX += (x - mouseX) * scale;
-                touchpadFracY += (y - mouseY) * scale;
-                final int dx = Math.round(touchpadFracX);
-                final int dy = Math.round(touchpadFracY);
-                touchpadFracX -= dx;
-                touchpadFracY -= dy;
-                if (dx != 0 || dy != 0) {
-                    sendMouseDelta(dx, dy, mouseDragging ? 1 : 0, mouseDragging);
-                }
+                cursorX = Math.max(0f, Math.min(1920f, cursorX + (x - mouseX) * scale));
+                cursorY = Math.max(0f, Math.min(1080f, cursorY + (y - mouseY) * scale));
+                direct(Math.round(cursorX), Math.round(cursorY), mouseDragging ? 1 : 0, mouseDragging);
             } else {
                 final int gx = toGameX(x), gy = toGameY(y);
+                cursorX = gx;
+                cursorY = gy;
                 if (mouseDragging) {
                     direct(gx, gy, 1, true);
                 } else {
@@ -583,17 +570,20 @@ public final class TouchControlsView extends View {
         removeCallbacks(longPressRunnable);
         if (!mouseSecondFinger) {
             if (touchpadMode) {
+                final int gx = Math.round(cursorX), gy = Math.round(cursorY);
                 if (mouseDragging) {
-                    sendMouseDelta(0, 0, 1, false);
+                    direct(gx, gy, 1, false);
                 } else if (!mouseMoved && event.getEventTime() - mouseDownTime <= MOUSE_TAP_MS) {
-                    sendMouseDelta(0, 0, 1, true);
-                    sendMouseDelta(0, 0, 1, false);
+                    direct(gx, gy, 1, true);
+                    direct(gx, gy, 1, false);
                 }
             } else {
                 final int index = event.findPointerIndex(mousePointer);
                 final float x = index >= 0 ? event.getX(index) : mouseStartX;
                 final float y = index >= 0 ? event.getY(index) : mouseStartY;
                 final int gx = toGameX(x), gy = toGameY(y);
+                cursorX = gx;
+                cursorY = gy;
                 if (mouseDragging) {
                     direct(gx, gy, 1, false);
                 } else if (!mouseMoved) {
@@ -609,38 +599,18 @@ public final class TouchControlsView extends View {
 
     private void handleMouseButton(Control c, boolean pressed) {
         if (c.bit == 1 || c.bit == 2) {
-            sendMouseDelta(0, 0, c.bit, pressed);
-        } else if (c.bit == 3 || c.bit == 4) {
-            final int dir = c.bit == 3 ? 1 : -1;
-            removeCallbacks(wheelRepeatRunnable);
-            if (pressed) {
-                heldWheelDir = dir;
-                try { GameActivity.nativeTouchMouseWheel(dir); } catch (Throwable ignored) {}
-                postDelayed(wheelRepeatRunnable, 240L);
-            } else if (heldWheelDir == dir) {
-                heldWheelDir = 0;
-            }
+            direct(Math.round(cursorX), Math.round(cursorY), c.bit, pressed);
         }
     }
 
     private void releaseMouseButtons() {
-        removeCallbacks(wheelRepeatRunnable);
-        heldWheelDir = 0;
         for (int i = 0; i < held.length; i++) {
             if (held[i] != null && held[i].kind == KIND_MOUSE_BTN) {
                 if (held[i].bit == 1 || held[i].bit == 2) {
-                    sendMouseDelta(0, 0, held[i].bit, false);
+                    direct(Math.round(cursorX), Math.round(cursorY), held[i].bit, false);
                 }
                 held[i] = null;
             }
-        }
-    }
-
-    private void sendMouseDelta(int dx, int dy, int button, boolean pressed) {
-        try {
-            GameActivity.nativeTouchMouse(dx, dy, button, pressed);
-        } catch (Throwable t) {
-            android.util.Log.e("TouchControlsView", "mouse error: " + t.getMessage());
         }
     }
 

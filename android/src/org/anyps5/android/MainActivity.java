@@ -335,7 +335,7 @@ public final class MainActivity extends Activity {
         row(list, t("Режим тачпада (наведение без закрытия экрана пальцем)", "Touchpad mode (hover without blocking view)"), touchpadModeBox);
         CheckBox mouseBtnsBox = option("", touch.getBoolean("mouse_buttons", false));
         mouseBtnsBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("mouse_buttons", on).apply(); } });
-        row(list, t("Кнопки мыши и колеса (L, R, W+, W-)", "Mouse & Wheel buttons (L, R, W+, W-)"), mouseBtnsBox);
+        row(list, t("Кнопки мыши (L, R)", "Mouse Click buttons (L, R)"), mouseBtnsBox);
         CheckBox disableTouchWithPadBox = option("", touch.getBoolean("disable_touch_with_pad", true));
         disableTouchWithPadBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("disable_touch_with_pad", on).apply(); } });
         row(list, t("Отключать касания экрана при включённом контроллере PS5", "Disable screen touch when PS5 Controller is ON"), disableTouchWithPadBox);

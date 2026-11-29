@@ -12,8 +12,6 @@ public final class GameActivity extends SDLActivity {
     static native void nativeVirtualPad(int buttons, int leftX, int leftY, int rightX, int rightY);
     // Сенсорная мышь: сдвиг курсора и кнопка (1 — левая, 2 — правая; 0 — только сдвиг).
     static native void nativeTouchMouse(int dx, int dy, int button, boolean pressed);
-    // Колесо мыши: +1 вверх, -1 вниз.
-    static native void nativeTouchMouseWheel(int wheel);
     // Прямой тач: абсолютные координаты [0..1920, 0..1080] и кнопка (1 — левая, 2 — правая; 0 — только позиция).
     static native void nativeTouchDirect(int x, int y, int button, boolean pressed);
     // Ввод текста для игры (sceImeDialog): запрос (начальный текст или null), предел длины, ещё нужен ли
@@ -192,7 +190,7 @@ public final class GameActivity extends SDLActivity {
             list.addView(padBox);
 
             final android.widget.CheckBox mouseBtnBox = new android.widget.CheckBox(this);
-            mouseBtnBox.setText("Mouse & Wheel Buttons (L, R, W+, W-)");
+            mouseBtnBox.setText("Mouse Click Buttons (L, R)");
             mouseBtnBox.setChecked(touchControls.isMouseButtonsVisible());
             mouseBtnBox.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
                 @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
