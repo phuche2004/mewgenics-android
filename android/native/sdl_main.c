@@ -70,19 +70,33 @@ static mouse_publish_fn mouse_publish(void) {
     return publish;
 }
 
-JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeTouchMouse(JNIEnv *env, jclass cls, jint dx, jint dy, jint button, jboolean pressed) {
-    (void)env;
-    (void)cls;
-    const mouse_publish_fn publish = mouse_publish();
-    if (publish == NULL) return;
-    // На Android мышь сначала не подключена (игре хватает геймпада): первое касание её подключает.
+static void ensure_mouse_connected(mouse_publish_fn publish) {
     static bool connected;
     if (!connected) {
         const struct aps5_mouse_event connect = {.connection_change = true, .connected = true};
         publish(&connect);
         connected = true;
     }
+}
+
+JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeTouchMouse(JNIEnv *env, jclass cls, jint dx, jint dy, jint button, jboolean pressed) {
+    (void)env;
+    (void)cls;
+    const mouse_publish_fn publish = mouse_publish();
+    if (publish == NULL) return;
+    // На Android мышь сначала не подключена (игре хватает геймпада): первое касание её подключает.
+    ensure_mouse_connected(publish);
     const struct aps5_mouse_event event = {.x = dx, .y = dy, .button = (uint32_t)button, .pressed = pressed, .connected = true};
+    publish(&event);
+}
+
+JNIEXPORT void JNICALL Java_org_anyps5_android_GameActivity_nativeTouchMouseWheel(JNIEnv *env, jclass cls, jint wheel) {
+    (void)env;
+    (void)cls;
+    const mouse_publish_fn publish = mouse_publish();
+    if (publish == NULL) return;
+    ensure_mouse_connected(publish);
+    const struct aps5_mouse_event event = {.wheel = (int32_t)wheel, .connected = true};
     publish(&event);
 }
 

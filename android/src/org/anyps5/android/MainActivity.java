@@ -330,6 +330,15 @@ public final class MainActivity extends Activity {
         mouseBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("mouse", on).apply(); } });
         row(list, t("Касания — мышь (как тачпад): ведите пальцем мимо кнопок, тап — клик, двумя пальцами — правый клик, удержание и ведение — перетаскивание",
             "Touch as a mouse (like a touchpad): slide a finger away from the buttons, tap to click, two-finger tap to right-click, hold and slide to drag"), mouseBox);
+        CheckBox touchpadModeBox = option("", touch.getBoolean("touchpad_mode", false));
+        touchpadModeBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("touchpad_mode", on).apply(); } });
+        row(list, t("Режим тачпада (наведение без закрытия экрана пальцем)", "Touchpad mode (hover without blocking view)"), touchpadModeBox);
+        CheckBox mouseBtnsBox = option("", touch.getBoolean("mouse_buttons", false));
+        mouseBtnsBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("mouse_buttons", on).apply(); } });
+        row(list, t("Кнопки мыши и колеса (L, R, W+, W-)", "Mouse & Wheel buttons (L, R, W+, W-)"), mouseBtnsBox);
+        CheckBox disableTouchWithPadBox = option("", touch.getBoolean("disable_touch_with_pad", true));
+        disableTouchWithPadBox.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() { @Override public void onCheckedChanged(CompoundButton b, boolean on) { touch.edit().putBoolean("disable_touch_with_pad", on).apply(); } });
+        row(list, t("Отключать касания экрана при включённом контроллере PS5", "Disable screen touch when PS5 Controller is ON"), disableTouchWithPadBox);
         Button editLayout = new Button(this); editLayout.setText(t("Изменить…", "Edit…"));
         editLayout.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { startActivity(new Intent(MainActivity.this, TouchLayoutActivity.class)); } });
         row(list, t("Раскладка: положение, размер, кнопки, правый стик", "Layout: position, size, buttons, right stick"), editLayout);
